@@ -1,0 +1,35 @@
+---
+# Snapshot 03-ssh-hardened already sets up SSH on port 2222.
+- name: Read effective SSH configuration
+  ansible.builtin.command: /usr/sbin/sshd -T
+  register: sshd_config
+  changed_when: false
+
+- name: Verify current SSH hardening before provisioning
+  ansible.builtin.assert:
+    that:
+      - ("port " ~ (ansible_port | string)) in sshd_config.stdout_lines
+      - "'passwordauthentication no' in sshd_config.stdout_lines"
+      - "'pubkeyauthentication yes' in sshd_config.stdout_lines"
+      - "'permitrootlogin no' in sshd_config.stdout_lines"
+
+- name: Ensure the existing automation public key is authorized
+  ansible.posix.authorized_key:
+    user: devops
+    key: "{{ lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'HOME') ~ '/.ssh/devops_vm.pub') }}"
+    state: present
+
+- name: Configure non-interactive sudo for the automation account
+  ansible.builtin.copy:
+    content: "devops ALL=(ALL) NOPASSWD:ALL\n"
+    dest: /etc/sudoers.d/devops
+    owner: root
+    group: root
+    mode: "0440"
+    validate: "/usr/sbin/visudo -cf %s"
+
+- name: Allow HTTP to reach Nginx
+  community.general.ufw:
+    rule: allow
+    port: "80"
+    proto: tcp
